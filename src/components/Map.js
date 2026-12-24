@@ -70,8 +70,8 @@ export default function Map({ center, stations, userLocation, fuelType, onBounds
       zoomControl={false}
     >
       <TileLayer
-        attribution='&copy; OSM'
-        url="https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png"
+        attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
+        url="https://tile.openstreetmap.org/{z}/{x}/{y}.png"
       />
       <ZoomControl position="topright" />
       <MapRecenter center={center} zoom={13} />

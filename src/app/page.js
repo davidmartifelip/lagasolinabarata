@@ -24,6 +24,7 @@ const MADRID_CENTER = [40.4168, -3.7038];
 export default function Home() {
   const [allStations, setAllStations] = useState([]);
   const [userLocation, setUserLocation] = useState(null);
+  const [locationFailed, setLocationFailed] = useState(false);
   const [mapCenter, setMapCenter] = useState(MADRID_CENTER);
   const [mapBounds, setMapBounds] = useState(null);
   const [selectedStationId, setSelectedStationId] = useState(null);
@@ -56,6 +57,8 @@ export default function Home() {
 
   // 2. Request Geolocation
   useEffect(() => {
+    // The geolocation timeout doesn't run while the permission prompt is unanswered
+    const fallback = setTimeout(() => setLocationFailed(true), 8000);
     if ('geolocation' in navigator) {
       navigator.geolocation.getCurrentPosition(
         (position) => {
@@ -65,10 +68,12 @@ export default function Home() {
         },
         (err) => {
           console.warn('Geolocation denied or error:', err);
+          setLocationFailed(true);
         },
         { enableHighAccuracy: true, timeout: 5000, maximumAge: 0 }
       );
     }
+    return () => clearTimeout(fallback);
   }, []);
 
   // Set Bounds Handler
@@ -98,7 +103,7 @@ export default function Home() {
 
     // Process variables
     mapped = mapped.map(station => {
-      let time = 0;
+      let time = null;
       if (userLocation) {
         const distance = calculateDistance(
           userLocation.lat, userLocation.lon,
@@ -147,7 +152,7 @@ export default function Home() {
         />
       </div>
 
-      {(loading || error || !userLocation) && (
+      {(loading || error || (!userLocation && !locationFailed)) && (
         <div className="absolute inset-0 z-[2000] flex items-center justify-center pointer-events-none bg-black/20 backdrop-blur-sm">
           <div className="glass p-6 rounded-3xl flex flex-col items-center max-w-sm text-center shadow-2xl">
             {loading ? (

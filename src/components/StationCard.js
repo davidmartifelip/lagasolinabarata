@@ -30,9 +30,11 @@ export default function StationCard({ station, time, highlightPrice, isCheapest,
       </div>
       
       <div className="flex flex-wrap items-center gap-1.5 text-[10px] font-medium mt-1">
-        <span className={`${isSelected ? 'bg-blue-200 text-blue-900 dark:bg-blue-800/40 dark:text-blue-200' : 'bg-green-100 text-green-800 dark:bg-green-900/40 dark:text-green-300'} px-1.5 py-0.5 rounded mt-0.5 whitespace-nowrap`}>
-          {Math.round(time)} min
-        </span>
+        {time !== null && (
+          <span className={`${isSelected ? 'bg-blue-200 text-blue-900 dark:bg-blue-800/40 dark:text-blue-200' : 'bg-green-100 text-green-800 dark:bg-green-900/40 dark:text-green-300'} px-1.5 py-0.5 rounded mt-0.5 whitespace-nowrap`}>
+            {Math.round(time)} min
+          </span>
+        )}
         <span className={`px-1.5 py-0.5 rounded whitespace-nowrap ${isSelected ? 'bg-blue-100 text-blue-800' : 'bg-slate-100 text-slate-600 dark:bg-slate-700/50 dark:text-slate-300'}`}>
           <Clock className="w-3 h-3 inline mr-1 -mt-0.5" />
           {station.schedule}
