@@ -1,15 +1,29 @@
 'use client';
 
 import { useEffect, useState, useRef } from 'react';
-import { MapContainer, TileLayer, Marker, Popup, useMap, ZoomControl, useMapEvents } from 'react-leaflet';
+import { MapContainer, TileLayer, Marker, Polyline, Popup, useMap, ZoomControl, useMapEvents } from 'react-leaflet';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
+import { formatDetour, getDirectionsLink } from '@/utils/route';
 
 function MapRecenter({ center, zoom }) {
   const map = useMap();
   useEffect(() => {
     map.setView(center, zoom);
   }, [center, map, zoom]);
+  return null;
+}
+
+function RouteFitter({ route }) {
+  const map = useMap();
+  useEffect(() => {
+    // Leave room for the sidebar (desktop) or the filters and bottom sheet (mobile)
+    const { x: width, y: height } = map.getSize();
+    const padding = width >= 768
+      ? { paddingTopLeft: [460, 40], paddingBottomRight: [60, 40] }
+      : { paddingTopLeft: [30, 240], paddingBottomRight: [30, height * 0.35 + 20] };
+    map.fitBounds(route.path, padding);
+  }, [route, map]);
   return null;
 }
 
@@ -45,7 +59,7 @@ function MapPanner({ selectedStationId, stations }) {
   return null;
 }
 
-export default function Map({ center, stations, userLocation, fuelType, onBoundsChange, selectedStationId, onSelectStation }) {
+export default function Map({ center, stations, userLocation, fuelType, onBoundsChange, selectedStationId, onSelectStation, route }) {
   const [mounted, setMounted] = useState(false);
   
   useEffect(() => setMounted(true), []);
@@ -61,6 +75,13 @@ export default function Map({ center, stations, userLocation, fuelType, onBounds
     shadowSize: [41, 41]
   });
 
+  const endpointIcon = (letter) => new L.divIcon({
+    className: 'custom-div-icon',
+    html: `<div class="w-7 h-7 rounded-full bg-slate-900 text-white border-2 border-white shadow-lg flex items-center justify-center text-xs font-bold">${letter}</div>`,
+    iconSize: [28, 28],
+    iconAnchor: [14, 14]
+  });
+
   return (
     <MapContainer 
       center={center} 
@@ -70,13 +91,25 @@ export default function Map({ center, stations, userLocation, fuelType, onBounds
       zoomControl={false}
     >
       <TileLayer
-        attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
+        attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors | Rutas: <a href="https://project-osrm.org">OSRM</a>'
         url="https://tile.openstreetmap.org/{z}/{x}/{y}.png"
       />
       <ZoomControl position="topright" />
-      <MapRecenter center={center} zoom={13} />
+      {route ? <RouteFitter route={route} /> : <MapRecenter center={center} zoom={13} />}
       <MapBoundsUpdater onBoundsChange={onBoundsChange} />
       <MapPanner selectedStationId={selectedStationId} stations={stations} />
+
+      {route && (
+        <>
+          <Polyline positions={route.path} pathOptions={{ color: '#2563eb', weight: 5, opacity: 0.7 }} />
+          <Marker position={[route.origin.lat, route.origin.lon]} icon={endpointIcon('A')} zIndexOffset={5000}>
+            <Popup><strong>{route.origin.label}</strong></Popup>
+          </Marker>
+          <Marker position={[route.destination.lat, route.destination.lon]} icon={endpointIcon('B')} zIndexOffset={5000}>
+            <Popup><strong>{route.destination.label}</strong></Popup>
+          </Marker>
+        </>
+      )}
 
       {userLocation && (
         <Marker position={[userLocation.lat, userLocation.lon]} icon={blueIcon}>
@@ -110,6 +143,7 @@ export default function Map({ center, stations, userLocation, fuelType, onBounds
             key={p.id} 
             position={[p.lat, p.lon]}
             icon={priceIcon}
+            zIndexOffset={isSelected ? 30000 : isCheapest ? 20000 : isSecond ? 10000 : 0}
             eventHandlers={{
               click: () => onSelectStation(p.id)
             }}
@@ -120,8 +154,11 @@ export default function Map({ center, stations, userLocation, fuelType, onBounds
                 <div className="font-extrabold text-green-600 text-base mb-1">
                   {formattedPrice !== 'N/A' ? `${formattedPrice} €` : 'N/A'}
                 </div>
+                {s.detour !== undefined && (
+                  <div className="font-bold text-xs text-slate-600 mb-1">{formatDetour(s.detour)}</div>
+                )}
                 <a 
-                  href={`https://www.google.com/maps/dir/?api=1&destination=${p.lat},${p.lon}`}
+                  href={getDirectionsLink(p, route)}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="block w-full text-center bg-blue-600 hover:bg-blue-700 !text-white font-bold py-1.5 px-3 rounded-lg transition-colors text-xs shadow-md"

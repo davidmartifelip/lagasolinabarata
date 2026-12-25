@@ -5,6 +5,7 @@ import dynamic from 'next/dynamic';
 import { Loader2 } from 'lucide-react';
 import { parseStationsData } from '@/utils/parsers';
 import { calculateDistance, estimateDrivingTime } from '@/utils/distance';
+import { MAX_DETOUR_MIN, fetchDetours, fetchRoute, findStationsNearRoute } from '@/utils/route';
 
 import StationList from '@/components/StationList';
 
@@ -32,6 +33,12 @@ export default function Home() {
   const [fuelType, setFuelType] = useState('95'); // '95' or 'A'
   const [maxTime, setMaxTime] = useState(999); // min
   const [maxPrice, setMaxPrice] = useState(2.1); // EUR limit default
+
+  const [mode, setMode] = useState('near'); // 'near' or 'route'
+  const [origin, setOrigin] = useState(null);
+  const [destination, setDestination] = useState(null);
+  const [maxDetour, setMaxDetour] = useState(MAX_DETOUR_MIN);
+  const [trip, setTrip] = useState(null); // { origin, destination, route, detours, error }
 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
@@ -76,6 +83,51 @@ export default function Home() {
     return () => clearTimeout(fallback);
   }, []);
 
+  // 3. Calculate the route and the detour of every station near it
+  useEffect(() => {
+    if (!origin || !destination || allStations.length === 0) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+
+    async function calculateTrip() {
+      let route = null;
+      try {
+        route = await fetchRoute(origin, destination, signal);
+        if (signal.aborted) return;
+        setTrip({ origin, destination, route, detours: null, error: null });
+
+        const detours = await fetchDetours(route, findStationsNearRoute(allStations, route), signal);
+        if (signal.aborted) return;
+        setTrip({ origin, destination, route, detours, error: null });
+      } catch (err) {
+        if (signal.aborted) return;
+        console.error(err);
+        const message = err.message?.startsWith('No ') ? err.message : 'No se pudo calcular la ruta. Inténtalo de nuevo.';
+        setTrip({ origin, destination, route, detours: null, error: message });
+      }
+    }
+    calculateTrip();
+    return () => controller.abort();
+  }, [origin, destination, allStations]);
+
+  // Ignore the previous trip while a new one is being calculated
+  const currentTrip = mode === 'route' && trip?.origin === origin && trip?.destination === destination ? trip : null;
+  const route = currentTrip?.route ?? null;
+  const detours = currentTrip?.detours ?? null;
+
+  let routeStatus = 'ready';
+  if (!origin || !destination) routeStatus = 'incomplete';
+  else if (currentTrip?.error) routeStatus = 'error';
+  else if (!detours) routeStatus = 'loading';
+
+  const handleModeChange = (newMode) => {
+    setMode(newMode);
+    setSelectedStationId(null);
+    if (newMode === 'route' && !origin && userLocation) {
+      setOrigin({ label: 'Mi ubicación', ...userLocation });
+    }
+  };
+
   // Set Bounds Handler
   const handleBoundsChange = useCallback((bounds) => {
     setMapBounds(bounds);
@@ -86,9 +138,26 @@ export default function Home() {
     setSelectedStationId(id);
   }, []);
 
-  // 3. Filter and Sort
+  // 4. Filter and Sort
   const filteredStations = useMemo(() => {
     if (allStations.length === 0) return [];
+
+    const getPrice = (station) => fuelType === '95' ? station.price95 : station.priceGasoilA;
+
+    if (mode === 'route') {
+      if (!detours) return [];
+      return allStations
+        .filter(s => getPrice(s) > 0 && detours.get(s.id)?.detour <= maxDetour)
+        .map(station => {
+          const { detour, fromOrigin } = detours.get(station.id);
+          return { station, time: fromOrigin, detour };
+        })
+        .sort((a, b) => {
+          if (a.station.id === selectedStationId) return -1;
+          if (b.station.id === selectedStationId) return 1;
+          return getPrice(a.station) - getPrice(b.station) || a.detour - b.detour;
+        });
+    }
 
     let mapped = allStations;
     
@@ -118,7 +187,7 @@ export default function Home() {
     const filtered = mapped.filter(item => {
       // 999 represents 'Any Time/Infinite', so don't filter if maxTime >= 999
       if (userLocation && maxTime < 999 && item.time > maxTime) return false;
-      const price = fuelType === '95' ? item.station.price95 : item.station.priceGasoilA;
+      const price = getPrice(item.station);
       if (!price || price <= 0 || price > maxPrice) return false;
       return true;
     });
@@ -129,13 +198,11 @@ export default function Home() {
       if (a.station.id === selectedStationId) return -1;
       if (b.station.id === selectedStationId) return 1;
 
-      const priceA = fuelType === '95' ? a.station.price95 : a.station.priceGasoilA;
-      const priceB = fuelType === '95' ? b.station.price95 : b.station.priceGasoilA;
-      return priceA - priceB;
+      return getPrice(a.station) - getPrice(b.station);
     });
 
     return filtered;
-  }, [allStations, userLocation, maxTime, maxPrice, fuelType, mapBounds, selectedStationId]);
+  }, [allStations, userLocation, maxTime, maxPrice, fuelType, mapBounds, selectedStationId, mode, detours, maxDetour]);
 
   return (
     <main className="fixed inset-0 w-full h-[100dvh] overflow-hidden bg-slate-50 dark:bg-slate-900 overscroll-none">
@@ -149,6 +216,7 @@ export default function Home() {
           onBoundsChange={handleBoundsChange}
           selectedStationId={selectedStationId}
           onSelectStation={handleSelectStation}
+          route={route}
         />
       </div>
 
@@ -188,6 +256,18 @@ export default function Home() {
           setMaxPrice={setMaxPrice}
           selectedStationId={selectedStationId}
           onSelectStation={handleSelectStation}
+          mode={mode}
+          setMode={handleModeChange}
+          origin={origin}
+          setOrigin={setOrigin}
+          destination={destination}
+          setDestination={setDestination}
+          userLocation={userLocation}
+          maxDetour={maxDetour}
+          setMaxDetour={setMaxDetour}
+          route={route}
+          routeStatus={routeStatus}
+          routeError={currentTrip?.error}
         />
       )}
     </main>

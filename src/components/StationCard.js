@@ -1,14 +1,15 @@
 'use client';
 
 import { MapPin, Clock } from 'lucide-react';
+import { formatDetour, formatDuration, getDirectionsLink } from '@/utils/route';
 
-export default function StationCard({ station, time, highlightPrice, isCheapest, isSecond, isSelected, onClick }) {
+export default function StationCard({ station, time, detour, route, highlightPrice, isCheapest, isSecond, isSelected, onClick }) {
   let borderClass = 'bg-white/90 dark:bg-slate-800/90 border-slate-200 dark:border-slate-700';
   if (isSelected) borderClass = 'glass bg-blue-50/90 dark:bg-blue-900/30 border-blue-400 dark:border-blue-500 ring-2 ring-blue-400/50';
   else if (isCheapest) borderClass = 'glass border-green-400 dark:border-green-500 ring-1 ring-green-400/30';
   else if (isSecond) borderClass = 'glass border-yellow-400 dark:border-yellow-500 ring-1 ring-yellow-400/30';
 
-  const mapsLink = `https://www.google.com/maps/dir/?api=1&destination=${station.lat},${station.lon}`;
+  const mapsLink = getDirectionsLink(station, route);
 
   return (
     <div 
@@ -30,7 +31,17 @@ export default function StationCard({ station, time, highlightPrice, isCheapest,
       </div>
       
       <div className="flex flex-wrap items-center gap-1.5 text-[10px] font-medium mt-1">
-        {time !== null && (
+        {detour !== undefined && (
+          <span className={`${Math.round(detour) <= 5 ? 'bg-green-100 text-green-800 dark:bg-green-900/40 dark:text-green-300' : 'bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300'} px-1.5 py-0.5 rounded whitespace-nowrap text-xs font-bold`}>
+            {formatDetour(detour)}
+          </span>
+        )}
+        {detour !== undefined && (
+          <span className="bg-slate-100 text-slate-600 dark:bg-slate-700/50 dark:text-slate-300 px-1.5 py-0.5 rounded whitespace-nowrap">
+            a {formatDuration(time)} del origen
+          </span>
+        )}
+        {detour === undefined && time !== null && (
           <span className={`${isSelected ? 'bg-blue-200 text-blue-900 dark:bg-blue-800/40 dark:text-blue-200' : 'bg-green-100 text-green-800 dark:bg-green-900/40 dark:text-green-300'} px-1.5 py-0.5 rounded mt-0.5 whitespace-nowrap`}>
             {Math.round(time)} min
           </span>
