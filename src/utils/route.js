@@ -1,3 +1,5 @@
+import { fetchWithTimeout } from './fetchWithTimeout';
+
 const OSRM_URL = 'https://router.project-osrm.org';
 
 // Going out and back at motorway speed, a station further than this from the road can't be within 10 min
@@ -10,12 +12,9 @@ export const MAX_DETOUR_MIN = 10;
 const toCoord = ({ lat, lon }) => `${lon.toFixed(5)},${lat.toFixed(5)}`;
 
 async function fetchOsrm(path, signal) {
-  const res = await fetch(`${OSRM_URL}${path}`, {
-    signal: AbortSignal.any([signal, AbortSignal.timeout(20000)]),
-  });
-  const data = await res.json().catch(() => null);
+  const { ok, data } = await fetchWithTimeout(`${OSRM_URL}${path}`, signal, 20000);
   if (data?.code === 'NoRoute') throw new Error('No hay ruta en coche entre esos dos puntos.');
-  if (!res.ok || data?.code !== 'Ok') throw new Error('No se pudo calcular la ruta. Inténtalo de nuevo.');
+  if (!ok || data?.code !== 'Ok') throw new Error('No se pudo calcular la ruta. Inténtalo de nuevo.');
   return data;
 }
 

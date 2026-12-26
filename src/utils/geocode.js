@@ -1,59 +1,53 @@
-const PHOTON_URL = 'https://photon.komoot.io/api/';
-const CARTOCIUDAD_URL = 'https://www.cartociudad.es/geocoder/api/geocoder/candidates';
+import { fetchWithTimeout } from './fetchWithTimeout';
 
-const SPAIN_BBOX = '-18.5,27.4,4.6,44'; // Includes the Canary Islands
+// CartoCiudad: official geocoder of the Spanish National Geographic Institute (IGN)
+const GEOCODER_URL = 'https://www.cartociudad.es/geocoder/api/geocoder';
 const MAX_RESULTS = 6;
-
-// Their coordinates are the centre of a huge area, useless as the end of a trip
-const TOO_BROAD = ['county', 'state', 'country', 'other'];
 
 const normalize = text => text.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase().trim();
 
-async function fetchJson(url, params, signal) {
-  const res = await fetch(`${url}?${new URLSearchParams(params)}`, {
-    signal: AbortSignal.any([signal, AbortSignal.timeout(10000)]),
-  });
-  if (!res.ok) throw new Error(`Geocoder error: ${res.status}`);
-  return res.json();
+async function fetchGeocoder(path, params, signal) {
+  const { ok, status, data } = await fetchWithTimeout(
+    `${GEOCODER_URL}/${path}?${new URLSearchParams(params)}`, signal, 10000
+  );
+  if (!ok || !data) throw new Error(`Geocoder error: ${status}`);
+  return data;
 }
 
-// Official Spanish geocoder (IGN): the accurate one for addresses with a street number
-async function searchAddresses(query, signal) {
-  const data = await fetchJson(CARTOCIUDAD_URL, { q: query, limit: MAX_RESULTS }, signal);
-  return data
-    .filter(place => place.lat && place.lng)
-    .map(place => ({ label: place.address, lat: place.lat, lon: place.lng }));
+function getLabel(place) {
+  if (place.type === 'Municipio') return [...new Set([place.muni, place.province])].join(', ');
+  if (place.type === 'poblacion') return [...new Set([place.poblacion, place.muni, place.province])].join(', ');
+  return place.address;
 }
 
-// OpenStreetMap geocoder: towns, streets and points of interest
-async function searchPlaces(query, signal) {
-  const data = await fetchJson(PHOTON_URL, { q: query, limit: 15, bbox: SPAIN_BBOX, lang: 'default' }, signal);
-  const isMatchingCity = ({ properties: p }) =>
-    p.osm_value === 'city' && normalize(p.name || '').startsWith(normalize(query));
-
-  return data.features
-    .filter(f => !TOO_BROAD.includes(f.properties.type))
-    .sort((a, b) => isMatchingCity(b) - isMatchingCity(a))
-    .map(({ properties: p, geometry }) => {
-      const street = [p.street, p.housenumber].filter(Boolean).join(' ');
-      const parts = [p.name || street, p.city, p.state].filter(Boolean);
-      const [lon, lat] = geometry.coordinates;
-      return { label: [...new Set(parts)].join(', '), lat, lon };
-    });
-}
-
+/** Suggestions for a text. Most come without coordinates: get them with resolveLocation. */
 export async function searchLocations(query, signal) {
-  let results = [];
-  if (/\d/.test(query)) {
-    results = await searchAddresses(query, signal).catch(err => {
-      if (signal.aborted) throw err;
-      return [];
-    });
-  }
-  if (results.length === 0) results = await searchPlaces(query, signal);
+  const places = await fetchGeocoder('candidates', { q: query, limit: 15 }, signal);
+
+  // Main town of a municipality, or the municipality itself, named like the query
+  const isMatchingTown = (place) =>
+    (place.type === 'Municipio' || (place.type === 'poblacion' && place.poblacion === place.muni)) &&
+    normalize(place.muni).startsWith(normalize(query));
 
   const labels = new Set();
-  return results
+  return places
+    .sort((a, b) => isMatchingTown(b) - isMatchingTown(a))
+    .map(place => ({
+      id: place.id,
+      type: place.type,
+      address: place.address,
+      label: getLabel(place),
+      lat: place.lat || null,
+      lon: place.lng || null,
+    }))
+    // A town and its municipality share the label: keep the first, the town
     .filter(({ label }) => label && !labels.has(label) && labels.add(label))
     .slice(0, MAX_RESULTS);
+}
+
+export async function resolveLocation({ id, type, address, label, lat, lon }) {
+  if (lat && lon) return { label, lat, lon };
+  const place = await fetchGeocoder('find', { q: address, type, id });
+  if (!place.lat || !place.lng) throw new Error('Location without coordinates');
+  return { label, lat: place.lat, lon: place.lng };
 }
